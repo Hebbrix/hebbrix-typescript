@@ -10,7 +10,7 @@
  * ```typescript
  * import { MemoryClient } from 'hebbrix';
  *
- * const client = new MemoryClient({ apiKey: 'hbx_...' });
+ * const client = new MemoryClient({ apiKey: 'mem_sk_...' });
  *
  * // Create a collection
  * const collection = await client.collections.create({

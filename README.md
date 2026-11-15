@@ -21,7 +21,7 @@ Node.js 16+ and modern browsers are supported.
 ```typescript
 import { MemoryClient } from "hebbrix";
 
-const client = new MemoryClient({ apiKey: "hbx_your_api_key" });
+const client = new MemoryClient({ apiKey: "mem_sk_your_api_key" });
 const collection = await client.collections.create({ name: "Support memory" });
 const memory = await client.memories.create({
   collection_id: collection.id,

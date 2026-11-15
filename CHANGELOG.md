@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.10.1 — 2026-11-15 (documentation)
+
+- The README and the client's documentation example name the `mem_sk_` API key prefix that real keys use (they showed `hbx_`). No code change.
+
 ## 2.10.0 — 2026-11-13 (service failures, answer finality)
 
 - `answer_status` `"unavailable"` (server 1.4.30): a service the evidence depends on failed for this request and nothing answers. `shouldAnswer` declines it with action `retry`; never tell the user the fact is absent. Earlier versions declined it as `malformed_response`.
