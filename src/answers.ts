@@ -17,9 +17,15 @@
  * `searchWithProof()` or `reason()`. The decision is derived from the response
  * alone: nothing here calls the API, and it fails closed on a response it does
  * not understand.
+ *
+ * A search that sent `known_memories` returns the rows you already hold in
+ * `known_unchanged`, by id. They are evidence as they would be in `results`:
+ * `decision.held_memories` lists the ones to answer from (your copies are their
+ * content), and `answerContext(response, decision, { known: held })` renders
+ * them from your copies.
  */
 
-import type { AnswerStatus, RevisionStatus } from "./types";
+import type { AnswerStatus, KnownUnchanged, RevisionStatus } from "./types";
 
 export const ANSWER_STATUSES: readonly AnswerStatus[] = [
   "answerable",
@@ -97,6 +103,15 @@ export interface AnswerDecision<Row = Record<string, any>> {
   context: Row[];
   /** Reason only: context for a decision it could not verify, with citations. */
   cited_context: string | null;
+  /**
+   * Searches that sent `known_memories`: the rows of `known_unchanged` safe to
+   * answer from, in page order (id, rank, score, evidence_role): your copy of
+   * each is its content. Empty unless `answer` is true. Always set by
+   * `shouldAnswer`.
+   */
+  held_memories?: KnownUnchanged[];
+  /** The other rows of `known_unchanged`: context, never to answer from. */
+  held_context?: KnownUnchanged[];
 }
 
 export interface AnswerOptions {
@@ -118,6 +133,15 @@ export interface AnswerOptions {
   requireReady?: boolean;
 }
 
+export interface AnswerContextOptions extends AnswerOptions {
+  /**
+   * Your copies of the memories you hold (a `KnownMemories`, or a `Map` of
+   * memory id to row): `answerContext` renders the held rows it answers from
+   * with their text. Without it they are listed by id.
+   */
+  known?: { get(memoryId: string): object | null | undefined };
+}
+
 function isReady(data: Record<string, any>): boolean {
   const indexing = data.indexing;
   if (typeof indexing !== "object" || indexing === null) return false;
@@ -137,8 +161,29 @@ type Row = Record<string, any>;
 
 function isEvidence(row: Row, searchRow: boolean): boolean {
   if (row.revision_status !== "current" || row.is_current === false) return false;
+  // `same` is a history row the caller holds, never current evidence.
+  if (
+    row.known_status !== undefined &&
+    row.known_status !== null &&
+    row.known_status !== "new" &&
+    row.known_status !== "changed"
+  ) {
+    return false;
+  }
   // A row that does not say it is established is not.
   return searchRow ? row.low_confidence === false : row.low_confidence !== true;
+}
+
+/**
+ * A held row established as evidence. The server takes a row off the page only
+ * when it is current, so an entry need not say so, but one that says
+ * otherwise, or does not say `low_confidence: false`, is not evidence.
+ */
+function isHeldEvidence(entry: Row): boolean {
+  if (entry.revision_status !== undefined && entry.revision_status !== "current") {
+    return false;
+  }
+  return entry.is_current !== false && entry.low_confidence === false;
 }
 
 function isHistory(row: Row, searchRow: boolean): boolean {
@@ -190,6 +235,7 @@ export function shouldAnswer<R extends object = Row>(
     action: AnswerAction,
     context: Row[] = [],
     cited: string | null = null,
+    heldContext: Row[] = [],
   ): AnswerDecision<R> => ({
     answer: false,
     reason,
@@ -197,6 +243,8 @@ export function shouldAnswer<R extends object = Row>(
     memories: [],
     context: context as R[],
     cited_context: cited,
+    held_memories: [],
+    held_context: heldContext as KnownUnchanged[],
   });
 
   if (
@@ -217,6 +265,16 @@ export function shouldAnswer<R extends object = Row>(
   const rows: Row[] = (Array.isArray(raw) ? raw : []).filter(
     (row: unknown) => typeof row === "object" && row !== null,
   );
+  // The rows of a search page the caller holds (`known_unchanged`).
+  const held: Row[] =
+    searchRows && Array.isArray(data.known_unchanged)
+      ? data.known_unchanged.filter(
+          (entry: unknown) =>
+            typeof entry === "object" && entry !== null && !Array.isArray(entry),
+        )
+      : [];
+  const heldUsable = held.filter(isHeldEvidence);
+  const heldOthers = held.filter((entry) => !heldUsable.includes(entry));
   const cited =
     typeof data.cited_context === "string" && data.cited_context
       ? data.cited_context
@@ -228,26 +286,28 @@ export function shouldAnswer<R extends object = Row>(
     memories: usable as R[],
     context: rows.filter((row) => !usable.includes(row)) as R[],
     cited_context: cited,
+    held_memories: heldUsable as KnownUnchanged[],
+    held_context: heldOthers as KnownUnchanged[],
   });
 
   if (status === "conflicting") {
-    return declined(status, ANSWER_ACTIONS[status], rows, cited);
+    return declined(status, ANSWER_ACTIONS[status], rows, cited, held);
   }
   if (data.confidence_reason === AUTHORIZATION_NOT_VERIFIABLE) {
-    return declined(AUTHORIZATION_NOT_VERIFIABLE, "verify_authorization", rows, cited);
+    return declined(AUTHORIZATION_NOT_VERIFIABLE, "verify_authorization", rows, cited, held);
   }
   if (data.grounding?.answerability === CONTEXT_ONLY) {
-    return declined(CONTEXT_ONLY, "use_as_context", rows, cited);
+    return declined(CONTEXT_ONLY, "use_as_context", rows, cited, held);
   }
   if (options.requireReady && !isReady(data)) {
-    return declined(INDEX_NOT_READY, "retry", rows, cited);
+    return declined(INDEX_NOT_READY, "retry", rows, cited, held);
   }
   const flags = ABSTENTION_FLAGS.filter((flag) => data[flag] === true);
   if (status === "answerable" && flags.length > 0) {
     // The server never marks a response answerable while it recommends
     // abstaining. An envelope that does contradicts itself, and a
     // contradiction is not an answer, in history mode or not.
-    return declined(flags[0], "abstain", rows, cited);
+    return declined(flags[0], "abstain", rows, cited, held);
   }
   if (
     options.history &&
@@ -258,24 +318,32 @@ export function shouldAnswer<R extends object = Row>(
     // relevant record states a value that no longer holds. That is what a
     // question about the past reads, so those flags do not bar it here.
     const usable = rows.filter((row) => isHistory(row, searchRows));
-    if (usable.length > 0) return allowed("history", usable);
+    if (usable.length > 0 || heldUsable.length > 0) return allowed("history", usable);
   }
   if (status === "unverified") {
     const rules = rows.filter((row) => row.evidence_role === APPLICABLE_RULE);
-    if (rules.length > 0) {
+    const heldRules = held.filter((entry) => entry.evidence_role === APPLICABLE_RULE);
+    if (rules.length > 0 || heldRules.length > 0) {
       // A rule that speaks to the asked case, not verified to decide it:
       // policy for your model to apply, never an established answer or a
       // permission (authorization questions were declined above).
       const others = rows.filter((row) => !rules.includes(row));
-      return declined(APPLICABLE_RULE, "use_as_context", [...rules, ...others], cited);
+      const heldRest = held.filter((entry) => !heldRules.includes(entry));
+      return declined(
+        APPLICABLE_RULE,
+        "use_as_context",
+        [...rules, ...others],
+        cited,
+        [...heldRules, ...heldRest],
+      );
     }
   }
   if (status !== "answerable") {
-    return declined(status, ANSWER_ACTIONS[status], rows, cited);
+    return declined(status, ANSWER_ACTIONS[status], rows, cited, held);
   }
   const usable = rows.filter((row) => isEvidence(row, searchRows));
-  if (usable.length === 0) {
-    return declined("no_usable_memories", "abstain", rows, cited);
+  if (usable.length === 0 && heldUsable.length === 0) {
+    return declined("no_usable_memories", "abstain", rows, cited, held);
   }
   return allowed(status, usable);
 }
@@ -415,6 +483,13 @@ function memoryDetails(row: Row): string[] {
  * standing preferences still shape a reply such as "I don't know that yet".
  * Returns "" when there is nothing to add.
  *
+ * For a search that sent `known_memories`, the rows you hold that the decision
+ * answers from (`decision.held_memories`) are listed in page order with the
+ * others: rendered from your copies when `options.known` is given (a
+ * `KnownMemories`, or a `Map` of memory id to row), otherwise by id as a memory
+ * you already hold, without its text. A held row's support is not shown: the
+ * page does not send it, and your copy's is from the search that returned it.
+ *
  * ```typescript
  * const response = await client.searchWithProof({ query, user_id, include_profile: true });
  * const decision = shouldAnswer(response);
@@ -422,24 +497,71 @@ function memoryDetails(row: Row): string[] {
  * return myLlm(query, answerContext(response, decision));
  * ```
  */
+// Row fields that describe how one search judged a row, not the memory: never
+// carried from a copy kept from another search.
+const PAGE_FIELDS = ["grounding", "low_confidence", "low_confidence_reason", "evidence_role"];
+
+/**
+ * Your copy of a held row, with this page's judgement of it (rank, score,
+ * evidence role) instead of the one it was returned with.
+ */
+function heldCopy(entry: Row, known: AnswerContextOptions["known"]): Row | null {
+  const copy = asRecord(typeof known?.get === "function" ? known.get(entry.memory_id) : null);
+  if (!copy) return null;
+  const row: Row = {};
+  for (const [key, value] of Object.entries(copy)) {
+    if (!PAGE_FIELDS.includes(key)) row[key] = value;
+  }
+  const metadata = asRecord(row.metadata);
+  if (metadata) {
+    const { grounding: _grounding, ...rest } = metadata;
+    row.metadata = rest;
+  }
+  return { ...row, ...entry };
+}
+
+/**
+ * Returned and held rows in page order (by `rank` when every row has one;
+ * returned rows first otherwise). Without held rows, the returned rows in the
+ * order returned.
+ */
+function pageOrder(memories: Row[], held: Row[]): Array<[Row, boolean]> {
+  const items: Array<[Row, boolean]> = [
+    ...memories.map((row): [Row, boolean] => [row, false]),
+    ...held.map((row): [Row, boolean] => [row, true]),
+  ];
+  if (held.length > 0 && items.every(([row]) => Number.isInteger(row.rank))) {
+    // Array.prototype.sort is stable.
+    return [...items].sort(([a], [b]) => a.rank - b.rank);
+  }
+  return items;
+}
+
 export function answerContext(
   response: object | null | undefined,
   decision?: AnswerDecision<object>,
-  options: AnswerOptions = {},
+  options: AnswerContextOptions = {},
 ): string {
   const resolved = decision ?? shouldAnswer(response, options);
   const sections: string[] = [];
   const data = asRecord(response);
   const profile = profileLines(data?.profile);
   if (profile.length) sections.push(profile.join("\n"));
-  if (resolved.answer && resolved.memories.length) {
+  const heldMemories = (resolved.held_memories ?? []) as Row[];
+  if (resolved.answer && (resolved.memories.length || heldMemories.length)) {
     const lines = [
       resolved.reason === "history"
         ? "Memories to answer from (earlier versions are labelled):"
         : "Memories to answer from (current, supported for this message):",
     ];
-    resolved.memories.forEach((memory, index) => {
-      const row = memory as Row;
+    pageOrder(resolved.memories as Row[], heldMemories).forEach(([memory, isHeld], index) => {
+      const row = isHeld ? heldCopy(memory, options.known) : memory;
+      if (row === null) {
+        lines.push(
+          `[${index + 1}] (memory ${memory.memory_id}: you already hold it; its text is in your copy)`,
+        );
+        return;
+      }
       const details = memoryDetails(row);
       lines.push(
         `[${index + 1}]` + (details.length ? ` (${details.join("; ")})` : ""),

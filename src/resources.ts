@@ -40,6 +40,7 @@ import type {
   ActionAdviceReceipt,
 } from "./types";
 import { enforceSearchSafety } from "./safety";
+import { knownMemoriesPayload } from "./known";
 import { snapshotAdvisorInputs, validatedAdvisorSelection, snapshotBatchItems } from "./advice";
 import {
   IndexingAbortedError,
@@ -593,11 +594,20 @@ export class SearchResource extends BaseResource {
    * identity, score, rank, timestamps, confidence and entity scope, and the
    * safety envelope is unchanged. Pass `view: "full"` or `debug: true` for
    * ranking diagnostics.
+   *
+   * `known_memories`: the memories you already hold (a `KnownMemories`). Rows
+   * you hold at the version shown come back in `known_unchanged` instead of
+   * `results`; `shouldAnswer` counts them as evidence
+   * (`decision.held_memories`).
    */
   async searchWithProof(params: SearchParams): Promise<SearchResponse> {
     const view = params.view ?? "compact";
     if (!["full", "compact"].includes(view))
       throw new Error("view must be full or compact");
+    const known =
+      params.known_memories === undefined || params.known_memories === null
+        ? undefined
+        : knownMemoriesPayload(params.known_memories);
     const response = await this.client.post<SearchResponse>("/v1/search", {
       query: params.query,
       collection_id: params.collection_id,
@@ -619,6 +629,9 @@ export class SearchResource extends BaseResource {
       ...(params.prefer_entity_match ? { prefer_entity_match: true } : {}),
       ...(params.include_profile ? { include_profile: true } : {}),
       ...(params.include_superseded ? { include_superseded: true } : {}),
+      // Sent whenever given, an empty list included (that asks for each
+      // row's etag).
+      ...(known === undefined ? {} : { known_memories: known }),
     });
     return enforceSearchSafety(response);
   }

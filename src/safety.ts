@@ -50,6 +50,13 @@ const REQUIRED_FIELDS = [
  * they return beside `no_match`. `no_match: true` may carry rows only when every
  * row is a candidate and `evidence_ids` is empty; those rows are kept as
  * context. Any evidence beside `no_match` is a contradiction and fails closed.
+ *
+ * A search that sent `known_memories` returns the page in two parts: the rows
+ * in `results` and the rows the caller holds, by id, in `known_unchanged`.
+ * Every rule above applies to the whole page, so a held row is evidence exactly
+ * as it would be in `results`: a page whose every row is held is still an
+ * answer, and a held evidence row must still be bound. A response without
+ * `known_unchanged` (or with it null) is checked exactly as before.
  */
 export function enforceSearchSafety<T extends object>(
   response: T,
@@ -58,6 +65,17 @@ export function enforceSearchSafety<T extends object>(
   const data = { ...response } as Record<string, unknown>;
   const rawRows = data[rowsKey];
   const rows: SafetyRow[] = Array.isArray(rawRows) ? rawRows : [];
+  // The rows of the page the caller already holds (search only).
+  const rawHeld = rowsKey === "results" ? data.known_unchanged : undefined;
+  const heldSent = rawHeld !== undefined && rawHeld !== null;
+  const held: SafetyRow[] = Array.isArray(rawHeld) ? rawHeld : [];
+  const rawOutdated = rowsKey === "results" ? data.known_outdated : undefined;
+  const outdatedSent = rawOutdated !== undefined && rawOutdated !== null;
+  const hasId = (entry: unknown): boolean => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const id = (entry as SafetyRow).memory_id;
+    return typeof id === "string" && id.trim().length > 0;
+  };
   const missing = REQUIRED_FIELDS.filter(
     (field) => !Object.prototype.hasOwnProperty.call(data, field),
   );
@@ -100,12 +118,29 @@ export function enforceSearchSafety<T extends object>(
       ("memory_id" in row && "id" in row && row.memory_id !== row.id);
   })) {
     reason = "invalid_evidence_row_identity";
-  } else if (rows.length === 0 && data.no_match === false) {
+  } else if (heldSent && (!Array.isArray(rawHeld) || !held.every(hasId))) {
+    reason = "invalid_known_unchanged";
+  } else if (
+    heldSent &&
+    (new Set(held.map((entry) => entry.memory_id)).size !== held.length ||
+      held.some((entry) =>
+        rows.some((row) => ("memory_id" in row ? row.memory_id : row.id) === entry.memory_id),
+      ))
+  ) {
+    // Each row of the page is either returned or held, once.
+    reason = "duplicate_known_unchanged";
+  } else if (
+    outdatedSent &&
+    (!Array.isArray(rawOutdated) || !rawOutdated.every(hasId))
+  ) {
+    reason = "invalid_known_outdated";
+  } else if (rows.length === 0 && held.length === 0 && data.no_match === false) {
     reason = "no_evidence_rows";
   } else {
     const evidenceIds = new Set(data.evidence_ids.map(String));
-    // Candidate rows need no binding; every other row is evidence.
-    const evidenceRowIds = rows
+    // Candidate rows need no binding; every other row, returned or held, is
+    // evidence.
+    const evidenceRowIds = [...rows, ...held]
       .filter((row) => !isCandidateRow(row))
       .map((row) => row.memory_id ?? row.id)
       .filter((value): value is string => typeof value === "string" && value.length > 0);
@@ -122,7 +157,10 @@ export function enforceSearchSafety<T extends object>(
   if (reason || data.no_match === true) {
     const contextRows = reason ? [] : rows.filter(isCandidateRow);
     data[rowsKey] = contextRows;
-    if (rowsKey === "results") data.total = contextRows.length;
+    const heldContext = reason ? [] : held.filter(isCandidateRow);
+    if (heldSent) data.known_unchanged = heldContext;
+    if (reason && outdatedSent) data.known_outdated = [];
+    if (rowsKey === "results") data.total = contextRows.length + heldContext.length;
     data.no_match = true;
     data.abstain_recommended = true;
     data.query_confidence = 0;

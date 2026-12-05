@@ -41,7 +41,7 @@
  *
  * @packageDocumentation
  * @module hebbrix
- * @version 2.10.2
+ * @version 2.10.3
  */
 
 export { MemoryClient } from "./client";
@@ -51,4 +51,5 @@ export * from "./resources";
 export * from "./experience-workflow";
 export * from "./safety";
 export * from "./answers";
+export * from "./known";
 export * from "./chat";

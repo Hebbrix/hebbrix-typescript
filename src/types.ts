@@ -114,6 +114,49 @@ export interface SearchResult {
   stated_at?: string | null;
   replaced_values?: string[] | null;
   currency_basis?: CurrencyBasis | null;
+  /**
+   * Searches that send `known_memories` (server 1.4.61): the version this row
+   * shows (its ETag); null for a document passage, which has none.
+   */
+  etag?: string | null;
+  /**
+   * Searches that send `known_memories`: `new` (not held), `changed` (held at
+   * another version: replace your copy) or `same` (held at this version,
+   * returned because it is history, never current evidence).
+   */
+  known_status?: KnownStatus;
+}
+
+export type KnownStatus = "new" | "changed" | "same";
+
+/** A memory you hold and the version you hold (its ETag), for `known_memories`. */
+export interface KnownMemory {
+  memory_id: string;
+  etag: string;
+}
+
+/**
+ * A row of the page you hold at the version shown, taken off `results`: your
+ * copy is its content. Still evidence when the page says so.
+ */
+export interface KnownUnchanged {
+  memory_id: string;
+  rank?: number;
+  score?: number;
+  evidence_role?: "answer" | "applicable_rule" | "related" | null;
+  low_confidence?: boolean;
+  low_confidence_reason?: string | null;
+}
+
+/** A memory you hold, not on this page, whose version you hold is no longer current. */
+export interface KnownOutdated {
+  memory_id: string;
+  /** changed (edited, still current), ended, superseded, or deleted (no memory of the scope searched has the id now). */
+  status: "changed" | "ended" | "superseded" | "deleted";
+  /** The memory that replaced it, as stored. */
+  replaced_by?: string | null;
+  /** The current memory its line of versions ends in; null when none. */
+  current_memory_id?: string | null;
 }
 
 /** What a response lets a caller do. `shouldAnswer` decides from it in code. */
@@ -177,6 +220,13 @@ export interface SearchResponse {
   profile?: SearchProfile | null;
   /** "compact" when the compact projection was applied. */
   view?: "compact";
+  /**
+   * Searches that send `known_memories`: the rows of the page you hold at the
+   * version shown (`results` + `known_unchanged` is the page).
+   */
+  known_unchanged?: KnownUnchanged[];
+  /** Searches that send `known_memories`: held memories not on the page that are no longer current. */
+  known_outdated?: KnownOutdated[];
 }
 
 export interface SearchProfile {
@@ -558,6 +608,16 @@ export interface SearchParams {
   include_profile?: boolean;
   /** Also return superseded versions, flagged `low_confidence`, for an audit view. */
   include_superseded?: boolean;
+  /**
+   * The memories you already hold, each with the ETag you hold (at most 500):
+   * a `KnownMemories`, or `{ memory_id, etag }` entries. The page is decided as
+   * without it; then rows you hold at the version shown move from `results` to
+   * `known_unchanged` (your copy is the content), returned rows carry `etag`
+   * and `known_status`, and held memories no longer current are listed in
+   * `known_outdated`. Pass `[]` to receive each row's `etag`; omitted, the
+   * request is unchanged.
+   */
+  known_memories?: readonly KnownMemory[] | { request(): KnownMemory[] };
 }
 
 export interface ReasonParams {
