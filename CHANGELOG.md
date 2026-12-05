@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.2 — 2026-12-05 (closest matches beside no_match)
+
+- Fix: `searchWithProof()` no longer discards a response that matched nothing but returns the closest memories about the same subject (server 1.4.53 and later: `no_match: true`, `answer_status: "no_relevant_memory"`, `confidence_reason: "closest_match_not_an_answer"`, each row `low_confidence: true` with `low_confidence_reason: "closest_match_not_an_answer"`). 2.10.1 rejected it (`rows_not_bound_to_evidence_ids`), dropped the rows, and `shouldAnswer` returned `malformed_response` / `abstain`. The rows are now kept with their labels, and `shouldAnswer` returns reason `no_relevant_memory`, action `say_unknown`, those rows in `decision.context` and never in `memories`. `reason()` applies the same rule to its `sources`.
+- The envelope rule (`enforceSearchSafety`), precisely: a row with `low_confidence: true` is a candidate and may be absent from `evidence_ids`; every other row (including one that does not state `low_confidence`) is evidence and must still be bound to `evidence_ids`. `no_match: true` may carry rows only when every row is a candidate and `evidence_ids` is empty; `no_match: true` beside an evidence row, or a non-empty `evidence_ids`, still fails closed as before. Because `search()` returns `searchWithProof()`'s rows, it now returns those closest matches too (it returned none before), each flagged `low_confidence: true`: filter on `low_confidence` to keep only answers, as the API documents. Nothing else in the validator or in `shouldAnswer` changed.
+
 ## 2.10.1 — 2026-11-15 (documentation)
 
 - The README and the client's documentation example name the `mem_sk_` API key prefix that real keys use (they showed `hbx_`). No code change.

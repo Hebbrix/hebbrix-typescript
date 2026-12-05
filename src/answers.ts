@@ -168,7 +168,11 @@ function isHistory(row: Row, searchRow: boolean): boolean {
  * A Reason result for a
  * suggestion or plan (`context_only`) returns action `use_as_context`: give
  * `decision.context` to your model to shape what it suggests, never as an
- * established fact or a permission to act.
+ * established fact or a permission to act. A response that matched nothing
+ * (`no_match`) may carry the closest memories about the same subject, each
+ * `low_confidence: true` (`confidence_reason` `closest_match_not_an_answer`):
+ * it returns reason `no_relevant_memory` and action `say_unknown`, those rows
+ * in `decision.context`, never in `memories`.
  */
 const ABSTENTION_FLAGS = ["no_match", "abstain_recommended", "decision_abstained"];
 /**

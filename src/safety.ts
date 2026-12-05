@@ -3,6 +3,17 @@ import type { GroundingReceipt } from "./types";
 interface SafetyRow {
   memory_id?: string;
   id?: string;
+  low_confidence?: boolean;
+}
+
+/**
+ * A row the server flags `low_confidence: true`: a retrieval candidate returned
+ * as context (a closest match beside `no_match`, or a candidate on an
+ * answerable page), never evidence. Only the boolean `true` says so; a row that
+ * does not say it is a candidate is treated as evidence.
+ */
+function isCandidateRow(row: SafetyRow): boolean {
+  return row.low_confidence === true;
 }
 
 export interface SafetyEnvelope {
@@ -32,6 +43,13 @@ const REQUIRED_FIELDS = [
  * A malformed or explicit no-match response is converted into one deterministic
  * no-match envelope. Degraded, evidence-bound rows remain visible together with
  * the API's abstention signal so the SDK cannot introduce a false negative.
+ *
+ * Every evidence row (`low_confidence` not `true`) must be bound to
+ * `evidence_ids`. A candidate row (`low_confidence: true`) may be absent from
+ * them: servers list candidates on answerable pages but not the closest matches
+ * they return beside `no_match`. `no_match: true` may carry rows only when every
+ * row is a candidate and `evidence_ids` is empty; those rows are kept as
+ * context. Any evidence beside `no_match` is a contradiction and fails closed.
  */
 export function enforceSearchSafety<T extends object>(
   response: T,
@@ -86,19 +104,25 @@ export function enforceSearchSafety<T extends object>(
     reason = "no_evidence_rows";
   } else {
     const evidenceIds = new Set(data.evidence_ids.map(String));
-    const rowIds = rows
+    // Candidate rows need no binding; every other row is evidence.
+    const evidenceRowIds = rows
+      .filter((row) => !isCandidateRow(row))
       .map((row) => row.memory_id ?? row.id)
       .filter((value): value is string => typeof value === "string" && value.length > 0);
-    if (rowIds.some((value) => !evidenceIds.has(value))) {
+    if (evidenceRowIds.some((value) => !evidenceIds.has(value))) {
       reason = "rows_not_bound_to_evidence_ids";
-    } else if (data.no_match && (rowIds.length > 0 || evidenceIds.size > 0)) {
+    } else if (data.no_match && (evidenceRowIds.length > 0 || evidenceIds.size > 0)) {
       reason = "no_match_contains_evidence";
     }
   }
 
+  // An explicit no match keeps its candidate rows (the closest memories about
+  // the same subject, every one `low_confidence: true`) as context: nothing
+  // answers, and these are what is closest. A malformed envelope keeps nothing.
   if (reason || data.no_match === true) {
-    data[rowsKey] = [];
-    if (rowsKey === "results") data.total = 0;
+    const contextRows = reason ? [] : rows.filter(isCandidateRow);
+    data[rowsKey] = contextRows;
+    if (rowsKey === "results") data.total = contextRows.length;
     data.no_match = true;
     data.abstain_recommended = true;
     data.query_confidence = 0;
