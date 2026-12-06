@@ -90,6 +90,13 @@ export interface SearchResult {
   rank?: number;
   /** True only for weak or unverified matches. */
   low_confidence?: boolean;
+  /**
+   * Why a low_confidence row is flagged, as what to do with it (server 1.4.62); null for evidence.
+   * A rule flagged "unverified" with evidence_role "applicable_rule" is still the rule to follow.
+   */
+  flag_reason?:
+    | "unverified" | "related" | "other_entity" | "not_current" | "other_occasion" | "hypothetical"
+    | "ruled_out" | "conflicting" | "pending" | null;
   /** Proper names and record identifiers this memory names ([] = none). */
   applies_to?: string[];
   /** match | partial | mismatch | unscoped versus `query_entities`; null when the query names none. */
@@ -389,6 +396,8 @@ export interface ExecutionClaim {
   arguments_digest: string;
   evidence_digest?: string;
   occurred_at?: string;
+  /** A retry with the same key returns the execution the key first recorded; another execution with it is 409. */
+  idempotency_key?: string;
 }
 
 export interface VerifiedOutcomeDelivery {
@@ -662,9 +671,37 @@ export interface CursorPage<T> {
   total_count: number;
 }
 
+/**
+ * Where a completed write's time went (server 1.4.62, memory engine accounts),
+ * in milliseconds: queue wait, loading, reading the messages, waiting on
+ * related writes, planning, checking, absorbing moves, questions and commit,
+ * plus the total, attempts and re-plans. Absent when the write recorded none.
+ */
+export interface StageTimings {
+  queue_ms?: number;
+  load_ms?: number;
+  read_ms?: number;
+  wait_ms?: number;
+  plan_ms?: number;
+  check_ms?: number;
+  absorb_move_ms?: number;
+  questions_ms?: number;
+  commit_ms?: number;
+  total_ms?: number;
+  attempts?: number;
+  replans?: number;
+  /** From the write's commit until its last memory was indexed (searchable by its questions). */
+  index_ms?: number;
+  /** From the job's creation until its last memory was indexed: what a caller waits for. */
+  ready_ms?: number;
+  [key: string]: number | undefined;
+}
+
 export interface MemoryJobReceipt {
   job_id?: string;
   status: string;
+  /** On a completed write: the time each stage took (see `StageTimings`). */
+  stage_timings?: StageTimings;
   [key: string]: any;
 }
 

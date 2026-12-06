@@ -693,6 +693,8 @@ export class ProofLoopResource extends BaseResource {
       reward?: number;
       success?: boolean;
       idempotency_key?: string;
+      /** 0: only if no outcome is recorded yet; n: only if the decision is still at outcome_revision n (else 409). */
+      expected_outcome_revision?: number;
     },
   ): Promise<Record<string, any>> {
     return this.client.post(`/v1/learning/decisions/${decisionId}/outcomes`, {

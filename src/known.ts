@@ -186,9 +186,20 @@ export class KnownMemories {
   /**
    * The `known_memories` list to send: the `limit` most recently returned or
    * confirmed memories, each with the version held.
+   *
+   * `memoryIds` selects which held memories to name (targeted selection):
+   * typically the ones whose text your model already has in this conversation,
+   * so the search returns every other row in full. Ids you do not hold are
+   * skipped; the most recent `limit` are kept.
    */
-  request(): KnownMemory[] {
-    const entries = [...this.held.entries()];
+  request(memoryIds?: Iterable<string>): KnownMemory[] {
+    if (typeof memoryIds === "string") {
+      throw new Error("memoryIds must be a collection of ids, not one string");
+    }
+    const wanted = memoryIds === undefined || memoryIds === null ? null : new Set(memoryIds);
+    const entries = [...this.held.entries()].filter(
+      ([memory_id]) => wanted === null || wanted.has(memory_id),
+    );
     return entries
       .slice(Math.max(0, entries.length - this.limit))
       .map(([memory_id, [etag]]) => ({ memory_id, etag }));

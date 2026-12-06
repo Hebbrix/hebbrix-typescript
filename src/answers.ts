@@ -23,6 +23,13 @@
  * `decision.held_memories` lists the ones to answer from (your copies are their
  * content), and `answerContext(response, decision, { known: held })` renders
  * them from your copies.
+ *
+ * A question that asks for several things ("Rowan's, Rowen's and Rowland's
+ * aliases") can be answered in part. `decision.complete` says whether the page
+ * supports every part (null when the server did not measure it), and
+ * `decision.missing_parts` lists the others; `answerContext` tells your model
+ * which parts to say it does not know. `shouldAnswer(response,
+ * { requireComplete: true })` declines a partial page instead.
  */
 
 import type { AnswerStatus, KnownUnchanged, RevisionStatus } from "./types";
@@ -52,7 +59,8 @@ export type AnswerAction =
   | "retry"
   | "say_unknown"
   | "verify_authorization"
-  | "use_as_context";
+  | "use_as_context"
+  | "raise_limit";
 
 /**
  * A permission question answered by a rule that restricts the act to a group no
@@ -74,6 +82,29 @@ export const CONTEXT_ONLY = "context_only";
  * answer may still change (`indexing.answer_risk`).
  */
 export const INDEX_NOT_READY = "index_not_ready";
+
+/** `requireComplete`: the page supports only some parts of the question. */
+export const PARTIAL_ANSWER = "partial_answer";
+
+/**
+ * `requireComplete`: a missing part's support was found but the search's
+ * `limit` cut it from the page; search again with a `limit` of at least the
+ * number of parts.
+ */
+export const RAISE_LIMIT = "raise_limit";
+
+/** A part of the question the page does not support. */
+export interface MissingPart {
+  /** What the part asks, as the server read it. */
+  asks: string;
+  /**
+   * `missing`: no memory on the page gives it; `not_set`: the memories say it
+   * was never set.
+   */
+  status: "missing" | "not_set";
+  /** Its support was found, but the search's `limit` cut it from the page. */
+  beyond_limit: boolean;
+}
 
 /** What to do instead of answering, for each `answer_status`. */
 export const ANSWER_ACTIONS: Readonly<Record<AnswerStatus, AnswerAction>> = {
@@ -112,6 +143,15 @@ export interface AnswerDecision<Row = Record<string, any>> {
   held_memories?: KnownUnchanged[];
   /** The other rows of `known_unchanged`: context, never to answer from. */
   held_context?: KnownUnchanged[];
+  /**
+   * Whether the page supports every part of the question: true, false (a
+   * partial answer: `missing_parts` says which), or null when the response does
+   * not measure it (a fast search, a one-part question, an older server).
+   * Always set by `shouldAnswer`.
+   */
+  complete?: boolean | null;
+  /** The parts the page does not support, in the question's order. */
+  missing_parts?: MissingPart[];
 }
 
 export interface AnswerOptions {
@@ -131,6 +171,17 @@ export interface AnswerOptions {
    * `indexing.answer_risk` is `none`. A response that does not say is not ready.
    */
   requireReady?: boolean;
+  /**
+   * For a caller that needs every part of a question answered: decline a
+   * partial page (`complete` false) with reason `partial_answer` and action
+   * `raise_limit` (a missing part's support was cut by `limit`: search again
+   * with a `limit` of at least the number of parts) or `say_unknown`; the
+   * supported rows are then in `context`. Off by default: a partial page is
+   * answered from the parts it supports, and `answerContext` names the parts
+   * the model must say it does not know. A response that does not measure its
+   * parts (`complete` null) is not declined for it.
+   */
+  requireComplete?: boolean;
 }
 
 export interface AnswerContextOptions extends AnswerOptions {
@@ -186,6 +237,47 @@ function isHeldEvidence(entry: Row): boolean {
   return entry.is_current !== false && entry.low_confidence === false;
 }
 
+/**
+ * Whether the page supports every part of the question, and the parts it does
+ * not. Read from `answer_coverage` (the server's reading of the question's
+ * parts) when it was checked, else from `coverage_status` and
+ * `facet_evidence`; [null, []] when the response measures neither.
+ */
+function coverage(data: Row): [boolean | null, MissingPart[]] {
+  const reading = asRecord(data.answer_coverage);
+  if (reading && reading.checked === true) {
+    const parts = (Array.isArray(reading.parts) ? reading.parts : []).filter(
+      (part: unknown) => asRecord(part) !== null,
+    ) as Row[];
+    const missing: MissingPart[] = parts
+      .filter((part) => part.status !== "supported")
+      .map((part) => ({
+        asks: typeof part.asks === "string" ? part.asks : "",
+        status: part.status === "not_set" ? "not_set" : "missing",
+        beyond_limit: part.beyond_limit === true,
+      }));
+    if (missing.length > 0) return [false, missing];
+    if (parts.length > 0) return [reading.complete !== false, []];
+    return [typeof reading.complete === "boolean" ? reading.complete : null, []];
+  }
+  const status = data.coverage_status;
+  if (status !== "complete" && status !== "incomplete") return [null, []];
+  const facets = (Array.isArray(data.facet_evidence) ? data.facet_evidence : []).filter(
+    (facet: unknown) => asRecord(facet) !== null,
+  ) as Row[];
+  const missing: MissingPart[] = facets
+    .filter(
+      (facet) =>
+        facet.required !== false && facet.required !== 0 && facet.satisfied !== true,
+    )
+    .map((facet) => ({
+      asks: typeof facet.query === "string" ? facet.query : "",
+      status: "missing",
+      beyond_limit: facet.candidate_satisfied === true,
+    }));
+  return [status === "complete" && missing.length === 0, missing];
+}
+
 function isHistory(row: Row, searchRow: boolean): boolean {
   return (
     row.revision_status === "superseded" ||
@@ -217,7 +309,9 @@ function isHistory(row: Row, searchRow: boolean): boolean {
  * (`no_match`) may carry the closest memories about the same subject, each
  * `low_confidence: true` (`confidence_reason` `closest_match_not_an_answer`):
  * it returns reason `no_relevant_memory` and action `say_unknown`, those rows
- * in `decision.context`, never in `memories`.
+ * in `decision.context`, never in `memories`. A question that asks for several
+ * things may be answered in part: `complete` is false and `missing_parts`
+ * names the parts the page does not support (see `requireComplete`).
  */
 const ABSTENTION_FLAGS = ["no_match", "abstain_recommended", "decision_abstained"];
 /**
@@ -230,6 +324,8 @@ export function shouldAnswer<R extends object = Row>(
   response: object | null | undefined,
   options: AnswerOptions = {},
 ): AnswerDecision<R> {
+  let complete: boolean | null = null;
+  let missing: MissingPart[] = [];
   const declined = (
     reason: string,
     action: AnswerAction,
@@ -245,6 +341,8 @@ export function shouldAnswer<R extends object = Row>(
     cited_context: cited,
     held_memories: [],
     held_context: heldContext as KnownUnchanged[],
+    complete,
+    missing_parts: missing,
   });
 
   if (
@@ -255,6 +353,7 @@ export function shouldAnswer<R extends object = Row>(
     return declined("unsupported_response", "abstain");
   }
   const data = response as Record<string, any>;
+  [complete, missing] = coverage(data);
   const status = data.answer_status as AnswerStatus;
   const safety = data.sdk_safety_reason;
   if (!ANSWER_STATUSES.includes(status) || (safety && safety !== PRESERVED)) {
@@ -279,16 +378,24 @@ export function shouldAnswer<R extends object = Row>(
     typeof data.cited_context === "string" && data.cited_context
       ? data.cited_context
       : null;
-  const allowed = (reason: string, usable: Row[]): AnswerDecision<R> => ({
-    answer: true,
-    reason,
-    action: "answer",
-    memories: usable as R[],
-    context: rows.filter((row) => !usable.includes(row)) as R[],
-    cited_context: cited,
-    held_memories: heldUsable as KnownUnchanged[],
-    held_context: heldOthers as KnownUnchanged[],
-  });
+  const allowed = (reason: string, usable: Row[]): AnswerDecision<R> => {
+    if (options.requireComplete && complete === false) {
+      const cut = missing.some((part) => part.beyond_limit);
+      return declined(PARTIAL_ANSWER, cut ? RAISE_LIMIT : "say_unknown", rows, cited, held);
+    }
+    return {
+      answer: true,
+      reason,
+      action: "answer",
+      memories: usable as R[],
+      context: rows.filter((row) => !usable.includes(row)) as R[],
+      cited_context: cited,
+      held_memories: heldUsable as KnownUnchanged[],
+      held_context: heldOthers as KnownUnchanged[],
+      complete,
+      missing_parts: missing,
+    };
+  };
 
   if (status === "conflicting") {
     return declined(status, ANSWER_ACTIONS[status], rows, cited, held);
@@ -490,6 +597,11 @@ function memoryDetails(row: Row): string[] {
  * you already hold, without its text. A held row's support is not shown: the
  * page does not send it, and your copy's is from the search that returned it.
  *
+ * A partial answer (`decision.complete` false) ends the memories section with
+ * the parts of the question they do not answer, for your model to say it does
+ * not know (or that the memories say it was never set) rather than fill in
+ * from what is listed.
+ *
  * ```typescript
  * const response = await client.searchWithProof({ query, user_id, include_profile: true });
  * const decision = shouldAnswer(response);
@@ -537,6 +649,23 @@ function pageOrder(memories: Row[], held: Row[]): Array<[Row, boolean]> {
   return items;
 }
 
+/**
+ * The parts of the question the memories do not answer, for the model to say
+ * it does not know rather than answer from a memory about something else.
+ */
+function missingLines(parts: MissingPart[]): string[] {
+  if (parts.length === 0) return [];
+  return [
+    "Parts of the question these memories do not answer (say you do not know them; do not fill them in from the memories above):",
+    ...parts.map((part) => {
+      const asks = part.asks || "(a part of the question)";
+      return part.status === "not_set"
+        ? `- ${asks}: the memories say it was never set`
+        : `- ${asks}`;
+    }),
+  ];
+}
+
 export function answerContext(
   response: object | null | undefined,
   decision?: AnswerDecision<object>,
@@ -568,6 +697,7 @@ export function answerContext(
       );
       lines.push(String(row.content ?? ""));
     });
+    lines.push(...missingLines(resolved.missing_parts ?? []));
     sections.push(lines.join("\n"));
   } else if (resolved.reason === CONTEXT_ONLY && resolved.context.length) {
     const lines = [

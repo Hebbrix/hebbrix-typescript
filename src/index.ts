@@ -41,7 +41,7 @@
  *
  * @packageDocumentation
  * @module hebbrix
- * @version 2.10.3
+ * @version 2.10.4
  */
 
 export { MemoryClient } from "./client";
