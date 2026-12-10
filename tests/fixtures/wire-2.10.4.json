@@ -1,0 +1,280 @@
+{
+ "decide:least": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/decisions",
+   "{\"policy_key\":\"ops:v1\",\"candidates\":[{\"action_key\":\"restart\"},{\"action_key\":\"wait\"}]}"
+  ]
+ ],
+ "decide:most": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/decisions",
+   "{\"policy_key\":\"ops:v1\",\"candidates\":[{\"action_key\":\"restart\"},{\"action_key\":\"wait\"}],\"idempotency_key\":\"d-1\",\"context\":{\"service\":\"ledger\"},\"mode\":\"auto\",\"metadata\":{\"n\":1},\"collection_id\":\"collection\",\"user_id\":\"customer\",\"proof_context_token\":\"proof\"}"
+  ]
+ ],
+ "registerVerifier": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/verifiers",
+   "{\"policy_key\":\"ops:v1\",\"api_key_id\":\"key\",\"source_system\":\"ci\",\"metric_keys\":[\"ok\"],\"collection_id\":\"collection\",\"user_id\":\"customer\"}"
+  ]
+ ],
+ "createEpisode": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/episodes",
+   "{\"policy_key\":\"ops:v1\",\"verifier_id\":\"v\",\"idempotency_key\":\"e\",\"collection_id\":\"collection\",\"user_id\":\"customer\"}"
+  ]
+ ],
+ "recordExecution": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/decisions/d%2F1/executions",
+   "{\"attempt_id\":\"a-1\",\"status\":\"completed\",\"actual_action_key\":\"wait\",\"arguments_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+  ]
+ ],
+ "recordOutcome:least": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/decisions/d/outcomes",
+   "{\"observations\":[],\"reward\":1}"
+  ]
+ ],
+ "recordOutcome:most": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/decisions/d/outcomes",
+   "{\"observations\":[{\"metric_key\":\"ok\",\"value\":1}],\"success\":true,\"idempotency_key\":\"o\",\"expected_outcome_revision\":0}"
+  ]
+ ],
+ "confirmCapture": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/decisions/d/confirm-capture",
+   "{\"observation_id\":\"o\",\"idempotency_key\":\"k\",\"success\":false,\"confirmed\":true,\"source_system\":\"desk\",\"collection_id\":\"collection\",\"user_id\":\"customer\"}"
+  ]
+ ],
+ "assessExperience": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/experiences/assess",
+   "{\"candidate\":{\"lesson\":\"x\"},\"context\":{\"service\":\"ledger\"},\"collection_id\":\"collection\",\"user_id\":\"customer\"}"
+  ]
+ ],
+ "experienceContext:least": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/experiences/context",
+   "{\"memory_collection_id\":\"lessons\",\"policy_key\":\"ops:v1\",\"references\":[],\"context\":{\"service\":\"ledger\"}}"
+  ]
+ ],
+ "experienceContext:most": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/experiences/context",
+   "{\"memory_collection_id\":\"lessons\",\"policy_key\":\"ops:v1\",\"references\":[],\"context\":{\"service\":\"ledger\"},\"evidence_collection_id\":\"facts\",\"user_id\":\"customer\",\"agent_id\":\"memory-agent\",\"run_id\":\"run\"}"
+  ]
+ ],
+ "defineMetric": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/metrics",
+   "{\"policy_key\":\"ops:v1\",\"metric_key\":\"ok\",\"name\":\"OK\",\"min_value\":0,\"max_value\":1,\"weight\":2,\"collection_id\":\"collection\",\"user_id\":\"customer\"}"
+  ]
+ ],
+ "registerContextSchema": [
+  [
+   "PUT",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/context-schema",
+   "{\"context_schema\":{\"version\":\"v1\",\"fields\":{\"service\":{\"values\":[\"ledger\",\"billing\"]}}},\"collection_id\":\"collection\",\"user_id\":\"customer\"}"
+  ]
+ ],
+ "contextSchema:least": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/context-schema?",
+   null
+  ]
+ ],
+ "contextSchema:most": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/context-schema?collection_id=collection&user_id=customer",
+   null
+  ]
+ ],
+ "setupPolicy:least": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/setup",
+   "{\"context_schema\":{\"version\":\"v1\",\"fields\":{\"service\":{\"values\":[\"ledger\",\"billing\"]}}},\"configuration\":{\"actions\":{\"restart\":{\"target\":\"ledger\",\"description\":\"restart it\"}}}}"
+  ]
+ ],
+ "setupPolicy:most": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/setup",
+   "{\"context_schema\":{\"version\":\"v1\",\"fields\":{\"service\":{\"values\":[\"ledger\",\"billing\"]}}},\"value_objective\":{\"success_value\":1,\"max_cost\":1,\"cost_unit\":\"usd\"},\"collection_id\":\"collection\",\"user_id\":\"customer\",\"configuration\":{\"strategy\":\"posterior_sampling\",\"actions\":{\"restart\":{\"target\":\"ledger\",\"description\":\"restart it\"}}}}"
+  ]
+ ],
+ "learningReport:least": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/report?",
+   null
+  ]
+ ],
+ "learningReport:most": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/report?days=30&collection_id=collection&user_id=customer",
+   null
+  ]
+ ],
+ "decideWithAdvice:advisor": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/advice?context=%7B%22service%22%3A%22ledger%22%7D&collection_id=collection&user_id=customer&remaining_decisions=3&view=compact",
+   null
+  ],
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/decisions",
+   "{\"policy_key\":\"ops:v1\",\"collection_id\":\"collection\",\"user_id\":\"customer\",\"idempotency_key\":\"d-1\",\"candidates\":[{\"action_key\":\"restart\"},{\"action_key\":\"wait\"}],\"context\":{\"service\":\"ledger\"},\"chosen_action_key\":\"wait\",\"action_probability\":0.75,\"behavior_probabilities\":{\"restart\":0.25,\"wait\":0.75},\"mode\":\"observe\"}"
+  ]
+ ],
+ "configurePolicy": [
+  [
+   "PUT",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/configuration",
+   "{\"expected_revision\":2,\"configuration\":{\"actions\":{\"restart\":{\"target\":\"ledger\",\"description\":\"restart it\"}}},\"collection_id\":\"collection\",\"user_id\":\"customer\"}"
+  ]
+ ],
+ "policyConfiguration:least": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/configuration?",
+   null
+  ]
+ ],
+ "policyConfiguration:most": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/configuration?collection_id=collection&user_id=customer",
+   null
+  ]
+ ],
+ "policyAdvice:least": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/advice?context=%7B%7D",
+   null
+  ]
+ ],
+ "policyAdvice:most": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops%3Av1/advice?context=%7B%22service%22%3A%22ledger%22%7D&remaining_decisions=3&view=compact&collection_id=collection&user_id=customer",
+   null
+  ]
+ ],
+ "actionAdvice": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/confidence?query=restart+the+ledger&policy_key=ops%3Av1&action_key=restart&context=%7B%22service%22%3A%22ledger%22%7D&collection_id=collection&end_user_id=customer",
+   null
+  ]
+ ],
+ "listMetrics:least": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/metrics?",
+   null
+  ]
+ ],
+ "listMetrics:most": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/metrics?policy_key=ops%3Av1&collection_id=collection&user_id=customer",
+   null
+  ]
+ ],
+ "policyInsights:least": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops:v1/insights?",
+   null
+  ]
+ ],
+ "policyInsights:most": [
+  [
+   "GET",
+   "https://api.hebbrix.com/v1/learning/policies/ops:v1/insights?collection_id=collection&user_id=customer&action_key=restart&action_key=wait&context=%7B%22service%22%3A%22ledger%22%7D",
+   null
+  ]
+ ],
+ "evaluatePolicy:least": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/policies/ops:v1/evaluate",
+   "{\"limit\":500}"
+  ]
+ ],
+ "evaluatePolicy:most": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/policies/ops:v1/evaluate",
+   "{\"collection_id\":\"collection\",\"user_id\":\"customer\",\"limit\":50}"
+  ]
+ ],
+ "register": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/experiences/programs",
+   "{\"memory_collection_id\":\"lessons\",\"user_id\":\"customer\",\"agent_id\":\"memory-agent\",\"policy_key\":\"ops:v1\",\"worker_key_id\":\"key\",\"config\":{\"model\":\"m\"}}"
+  ]
+ ],
+ "search": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/search",
+   "{\"query\":\"q\",\"limit\":10,\"search_type\":\"hybrid\",\"filters\":{},\"include_low_confidence\":false,\"group_by_source\":true,\"debug\":false,\"view\":\"compact\",\"include_proof_context\":false}"
+  ]
+ ],
+ "search:client": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/search",
+   "{\"query\":\"q\",\"limit\":10,\"search_type\":\"hybrid\",\"filters\":{},\"include_low_confidence\":false,\"group_by_source\":true,\"debug\":false,\"view\":\"compact\",\"include_proof_context\":false}"
+  ]
+ ],
+ "searchWithProof:least": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/search",
+   "{\"query\":\"q\",\"limit\":10,\"search_type\":\"hybrid\",\"filters\":{},\"include_low_confidence\":false,\"group_by_source\":true,\"debug\":false,\"view\":\"compact\"}"
+  ]
+ ],
+ "searchWithProof:most": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/search",
+   "{\"query\":\"q\",\"collection_id\":\"collection\",\"user_id\":\"customer\",\"agent_id\":\"agent\",\"run_id\":\"run\",\"limit\":3,\"search_type\":\"hybrid\",\"filters\":{\"a\":1},\"fast\":true,\"threshold\":0.2,\"include_low_confidence\":true,\"group_by_source\":true,\"debug\":false,\"view\":\"compact\",\"include_profile\":true,\"include_superseded\":true,\"known_memories\":[]}"
+  ]
+ ],
+ "decideBatch": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/decisions/batch",
+   "{\"items\":[{\"policy_key\":\"ops:v1\",\"candidates\":[{\"action_key\":\"restart\"},{\"action_key\":\"wait\"}],\"idempotency_key\":\"d-1\",\"proof_context_token\":\"proof\"}],\"view\":\"compact\"}"
+  ]
+ ],
+ "recordOutcomesBatch": [
+  [
+   "POST",
+   "https://api.hebbrix.com/v1/learning/outcomes/batch",
+   "{\"items\":[{\"decision_id\":\"d\",\"idempotency_key\":\"o\",\"outcome\":{\"reward\":1}}],\"view\":\"full\"}"
+  ]
+ ]
+}

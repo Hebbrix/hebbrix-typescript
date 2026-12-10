@@ -16,7 +16,10 @@ export interface ExperienceProgramInput {
   collection_id?: string;
   memory_collection_id: string;
   user_id?: string;
+  /** The agent whose memories are used. */
   agent_id?: string;
+  /** The agent whose decisions are the evidence. Accounts on the older engine answer 422. */
+  evidence_agent_id?: string;
   run_id?: string;
   policy_key: string;
   worker_key_id: string;

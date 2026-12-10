@@ -336,6 +336,14 @@ export interface ProofLoopDecisionParams {
   proof_context?: ProofContext | string;
   collection_id?: string;
   user_id?: string;
+  /** The agent whose decision this is, as its own scope (see `EvidenceScope`). */
+  agent_id?: string;
+  /**
+   * Never choose an action that a rule or correction stored in exactly this
+   * scope forbids here; `rules_check` in the response says what it left out and
+   * what it could not settle. Accounts on the older engine answer 422.
+   */
+  respect_rules_and_corrections?: boolean;
   [key: string]: any;
 }
 
@@ -343,6 +351,31 @@ export interface EvidenceScope {
   policy_key: string;
   collection_id?: string;
   user_id?: string;
+  /**
+   * The agent whose decisions and outcomes these are, as a scope of its own:
+   * with it only that agent's are read and learned from, without it only those
+   * logged without one. Accounts on the older engine answer 422.
+   */
+  agent_id?: string;
+}
+
+/** The report that what works has changed for a policy (a migration, a new release). */
+export interface EnvironmentChangeParams {
+  /** What changed, for the record. */
+  reason: string;
+  /** Only decisions whose context has these values are about the change; omitted, all of them. */
+  context?: Record<string, unknown>;
+  idempotency_key?: string;
+  collection_id?: string;
+  user_id?: string;
+  agent_id?: string;
+}
+
+export interface EnvironmentChangeListParams {
+  collection_id?: string;
+  user_id?: string;
+  agent_id?: string;
+  limit?: number;
 }
 
 export interface VerifierRegistration extends EvidenceScope {
@@ -354,6 +387,8 @@ export interface VerifierRegistration extends EvidenceScope {
 export interface ExperienceAssessmentParams {
   collection_id?: string | null;
   user_id?: string | null;
+  /** The agent whose decisions are the evidence. Accounts on the older engine answer 422. */
+  agent_id?: string | null;
   context: Record<string, unknown>;
   candidate: {
     schema_version?: "experience-candidate-v1";
@@ -376,7 +411,10 @@ export interface ExperienceContextParams {
   memory_collection_id: string;
   evidence_collection_id?: string | null;
   user_id?: string | null;
+  /** The agent whose memories are used. */
   agent_id?: string | null;
+  /** The agent whose decisions are the evidence. Accounts on the older engine answer 422. */
+  evidence_agent_id?: string | null;
   run_id?: string | null;
   policy_key: string;
   references: Array<{ memory_id: string; record_digest: string }>;
@@ -398,6 +436,19 @@ export interface ExecutionClaim {
   occurred_at?: string;
   /** A retry with the same key returns the execution the key first recorded; another execution with it is 409. */
   idempotency_key?: string;
+  /**
+   * The action that ran in place of the one the decision chose; the decision's
+   * outcome is then credited to it. Accounts on the older engine answer 422.
+   */
+  executed_action_key?: string;
+  /** Why another action ran. Needs `executed_action_key`. */
+  override_reason?: string;
+}
+
+/** A claim that another action ran: `executed_action_key` names it, so `actual_action_key` may be left out. */
+export interface OverriddenExecutionClaim extends Omit<ExecutionClaim, "actual_action_key"> {
+  actual_action_key?: string;
+  executed_action_key: string;
 }
 
 export interface VerifiedOutcomeDelivery {
@@ -618,6 +669,11 @@ export interface SearchParams {
   /** Also return superseded versions, flagged `low_confidence`, for an audit view. */
   include_superseded?: boolean;
   /**
+   * Also return related passages of earlier conversations after the memories,
+   * flagged `low_confidence`. Accounts on the older engine answer 422.
+   */
+  include_conversations?: boolean;
+  /**
    * The memories you already hold, each with the ETag you hold (at most 500):
    * a `KnownMemories`, or `{ memory_id, etag }` entries. The page is decided as
    * without it; then rows you hold at the version shown move from `results` to
@@ -737,6 +793,8 @@ export interface ProofLoopMetricParams {
   max_value: number;
   collection_id?: string;
   user_id?: string;
+  /** See `EvidenceScope`. */
+  agent_id?: string;
   [key: string]: any;
 }
 

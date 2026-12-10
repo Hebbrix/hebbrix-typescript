@@ -32,7 +32,10 @@ import type {
   ProofLoopMetricParams,
   VerifierRegistration,
   EpisodeCreateParams,
+  EnvironmentChangeParams,
+  EnvironmentChangeListParams,
   ExecutionClaim,
+  OverriddenExecutionClaim,
   VerifiedOutcomeDelivery,
   ExperienceAssessmentParams,
   ExperienceContextParams,
@@ -629,6 +632,7 @@ export class SearchResource extends BaseResource {
       ...(params.prefer_entity_match ? { prefer_entity_match: true } : {}),
       ...(params.include_profile ? { include_profile: true } : {}),
       ...(params.include_superseded ? { include_superseded: true } : {}),
+      ...(params.include_conversations ? { include_conversations: true } : {}),
       // Sent whenever given, an empty list included (that asks for each
       // row's etag).
       ...(known === undefined ? {} : { known_memories: known }),
@@ -674,6 +678,11 @@ export class SearchResource extends BaseResource {
   }
 }
 
+/**
+ * `agent_id`, where a method takes it, is the agent whose decisions and outcomes
+ * these are, as a scope of its own: with it only that agent's are read and
+ * learned from, without it only those logged without one. Accounts on the older engine answer 422.
+ */
 export class ProofLoopResource extends BaseResource {
   /** Record a recommendation; this never authorizes execution or proves causality. */
   async decide(params: ProofLoopDecisionParams): Promise<Record<string, any>> {
@@ -695,6 +704,14 @@ export class ProofLoopResource extends BaseResource {
       idempotency_key?: string;
       /** 0: only if no outcome is recorded yet; n: only if the decision is still at outcome_revision n (else 409). */
       expected_outcome_revision?: number;
+      /**
+       * The action that ran in place of the one the decision chose; the outcome
+       * is credited to it. One that was not among the candidates is recorded and
+       * never learned from. Accounts on the older engine answer 422.
+       */
+      executed_action_key?: string;
+      /** Why another action ran. Needs `executed_action_key`. */
+      override_reason?: string;
     },
   ): Promise<Record<string, any>> {
     return this.client.post(`/v1/learning/decisions/${decisionId}/outcomes`, {
@@ -727,7 +744,7 @@ export class ProofLoopResource extends BaseResource {
    */
   async confirmCapture(decisionId: string, params: {
     observation_id: string; idempotency_key: string; success: boolean; confirmed: true;
-    collection_id?: string; user_id?: string; source_system?: string;
+    collection_id?: string; user_id?: string; agent_id?: string; source_system?: string;
     source_event_id?: string; evidence_digest?: string;
   }): Promise<Record<string, any>> {
     if (typeof params.success !== "boolean" || params.confirmed !== true)
@@ -787,7 +804,7 @@ export class ProofLoopResource extends BaseResource {
   /** Append an execution claim. This method does not execute a tool. */
   async recordExecution(
     decisionId: string,
-    claim: ExecutionClaim,
+    claim: ExecutionClaim | OverriddenExecutionClaim,
   ): Promise<Record<string, any>> {
     return this.client.post(
       `/v1/learning/decisions/${encodeURIComponent(decisionId)}/executions`,
@@ -845,6 +862,7 @@ export class ProofLoopResource extends BaseResource {
   async registerContextSchema(policyKey: string, params: {
     collection_id?: string;
     user_id?: string;
+    agent_id?: string;
     context_schema: {
       schema_version?: "outcome-context-v1";
       version: string;
@@ -859,7 +877,7 @@ export class ProofLoopResource extends BaseResource {
   }
 
   async contextSchema(policyKey: string, params: {
-    collection_id?: string; user_id?: string;
+    collection_id?: string; user_id?: string; agent_id?: string;
   } = {}): Promise<Record<string, any>> {
     return this.client.get(`/v1/learning/policies/${encodeURIComponent(policyKey)}/context-schema`, params);
   }
@@ -870,7 +888,7 @@ export class ProofLoopResource extends BaseResource {
     actions: OutcomePolicyConfiguration["actions"];
     configuration?: Omit<OutcomePolicyConfiguration, "actions">;
     value_objective?: { success_value: number; max_cost: number; cost_unit: string };
-    collection_id?: string; user_id?: string;
+    collection_id?: string; user_id?: string; agent_id?: string;
   }): Promise<Record<string, any>> {
     const { actions, configuration, ...scope } = params;
     return this.client.post(`/v1/learning/policies/${encodeURIComponent(policyKey)}/setup`,
@@ -878,7 +896,7 @@ export class ProofLoopResource extends BaseResource {
   }
 
   async learningReport(policyKey: string, params: {
-    days?: number; collection_id?: string; user_id?: string;
+    days?: number; collection_id?: string; user_id?: string; agent_id?: string;
   } = {}): Promise<Record<string, any>> {
     return this.client.get(`/v1/learning/policies/${encodeURIComponent(policyKey)}/report`, params);
   }
@@ -888,7 +906,7 @@ export class ProofLoopResource extends BaseResource {
    */
   async decideWithAdvice(params: {
     policy_key: string; candidates: ProofLoopDecisionParams["candidates"];
-    context: Record<string, unknown>; collection_id?: string; user_id?: string;
+    context: Record<string, unknown>; collection_id?: string; user_id?: string; agent_id?: string;
     idempotency_key?: string;
     remaining_decisions?: number; max_pilot_decisions?: number;
     view?: "full" | "compact";
@@ -897,11 +915,12 @@ export class ProofLoopResource extends BaseResource {
       behavior_probabilities: Record<string, number>;
     }>;
   }): Promise<Record<string, any>> {
-    if (Object.keys(params).some(key => !["policy_key", "candidates", "context", "collection_id", "user_id", "idempotency_key", "advisor", "remaining_decisions", "max_pilot_decisions", "view"].includes(key))) throw new Error("unsupported decideWithAdvice field");
+    if (Object.keys(params).some(key => !["policy_key", "candidates", "context", "collection_id", "user_id", "idempotency_key", "advisor", "remaining_decisions", "max_pilot_decisions", "view", "agent_id"].includes(key))) throw new Error("unsupported decideWithAdvice field");
     const { advisor, policy_key, collection_id, user_id, idempotency_key, remaining_decisions, max_pilot_decisions } = params;
+    const agent = params.agent_id == null ? {} : { agent_id: params.agent_id };
     if (typeof advisor !== "function") throw new Error("advisor must be callable");
     if (typeof policy_key !== "string" || policy_key.trim() !== policy_key || policy_key.length > 100 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(policy_key)) throw new Error("policy_key must be an exact valid policy identity");
-    for (const [field, value, limit] of [["collection_id", collection_id, Infinity], ["user_id", user_id, 255], ["idempotency_key", idempotency_key, 160]] as const) {
+    for (const [field, value, limit] of [["collection_id", collection_id, Infinity], ["user_id", user_id, 255], ["agent_id", params.agent_id, 255], ["idempotency_key", idempotency_key, 160]] as const) {
       if (value != null && (typeof value !== "string" || value.length > limit)) throw new Error(`${field} must be an immutable string within the API limit`);
     }
     for (const [field, value, limit] of [["remaining_decisions", remaining_decisions, 10000], ["max_pilot_decisions", max_pilot_decisions, 8]] as const) {
@@ -910,17 +929,17 @@ export class ProofLoopResource extends BaseResource {
     const snapshot = snapshotAdvisorInputs(params.candidates, params.context);
     const card = await this.policyAdvice(policy_key, {
       context: snapshot.context, collection_id, user_id, remaining_decisions, max_pilot_decisions,
-      ...(params.view === undefined ? {} : { view: params.view }),
+      ...(params.view === undefined ? {} : { view: params.view }), ...agent,
     });
     const selection = validatedAdvisorSelection(await advisor(card), snapshot.keys);
     return this.decide({ policy_key, collection_id, user_id, idempotency_key,
-      candidates: snapshot.candidates, context: snapshot.context, ...selection, mode: "observe" });
+      candidates: snapshot.candidates, context: snapshot.context, ...selection, mode: "observe", ...agent });
   }
 
   /** Revision-checked explicit opt-in. Does not grant execution permission. */
   async configurePolicy(policyKey: string, params: {
     configuration: OutcomePolicyConfiguration; expected_revision?: number;
-    collection_id?: string; user_id?: string;
+    collection_id?: string; user_id?: string; agent_id?: string;
   }): Promise<Record<string, any>> {
     return this.client.request("PUT", `/v1/learning/policies/${encodeURIComponent(policyKey)}/configuration`, {
       body: JSON.stringify({ expected_revision: 0, ...params }),
@@ -928,13 +947,13 @@ export class ProofLoopResource extends BaseResource {
   }
 
   async policyConfiguration(policyKey: string, params: {
-    collection_id?: string; user_id?: string;
+    collection_id?: string; user_id?: string; agent_id?: string;
   } = {}): Promise<Record<string, any>> {
     return this.client.get(`/v1/learning/policies/${encodeURIComponent(policyKey)}/configuration`, params);
   }
 
   async policyAdvice(policyKey: string, params: {
-    context?: Record<string, unknown>; collection_id?: string; user_id?: string;
+    context?: Record<string, unknown>; collection_id?: string; user_id?: string; agent_id?: string;
     remaining_decisions?: number; max_pilot_decisions?: number;
     view?: "full" | "compact";
   } = {}): Promise<Record<string, any>> {
@@ -960,6 +979,7 @@ export class ProofLoopResource extends BaseResource {
       policy_key?: string;
       collection_id?: string;
       user_id?: string;
+      agent_id?: string;
     } = {},
   ): Promise<Record<string, any>> {
     return this.client.get("/v1/learning/metrics", params);
@@ -970,6 +990,7 @@ export class ProofLoopResource extends BaseResource {
     params: {
       collection_id?: string;
       user_id?: string;
+      agent_id?: string;
       action_keys?: string[];
       context?: Record<string, any>;
     } = {},
@@ -977,6 +998,7 @@ export class ProofLoopResource extends BaseResource {
     return this.client.get(`/v1/learning/policies/${policyKey}/insights`, {
       collection_id: params.collection_id,
       user_id: params.user_id,
+      ...(params.agent_id == null ? {} : { agent_id: params.agent_id }),
       action_key: params.action_keys,
       context: params.context ? JSON.stringify(params.context) : undefined,
     });
@@ -987,14 +1009,47 @@ export class ProofLoopResource extends BaseResource {
     params: {
       collection_id?: string;
       user_id?: string;
+      agent_id?: string;
       limit?: number;
     } = {},
   ): Promise<Record<string, any>> {
     return this.client.post(`/v1/learning/policies/${policyKey}/evaluate`, {
       collection_id: params.collection_id,
       user_id: params.user_id,
+      ...(params.agent_id == null ? {} : { agent_id: params.agent_id }),
       limit: params.limit ?? 500,
     });
+  }
+
+  /**
+   * Say that what works has changed for a policy (a migration, a new release).
+   * Decisions explore again at once, and outcomes from before count only as far
+   * as later ones bear them out. Later outcomes confirm or refute the report;
+   * nothing is deleted and no execution is permitted. Accounts on the older
+   * engine answer 404.
+   */
+  async reportEnvironmentChange(
+    policyKey: string,
+    params: EnvironmentChangeParams,
+  ): Promise<Record<string, any>> {
+    return this.client.post(
+      `/v1/learning/policies/${encodeURIComponent(policyKey)}/environment-change`,
+      params,
+    );
+  }
+
+  /**
+   * The environment changes reported for a policy, newest first, each with its
+   * status (active, confirmed, refuted or superseded). The older engine: 404.
+   */
+  async environmentChanges(
+    policyKey: string,
+    params: EnvironmentChangeListParams = {},
+  ): Promise<Record<string, any>> {
+    return this.client.get(
+      `/v1/learning/policies/${encodeURIComponent(policyKey)}/environment-changes`,
+      params,
+    );
   }
 
   async proof(decisionId: string): Promise<Record<string, any>> {
