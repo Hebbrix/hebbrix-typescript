@@ -34,6 +34,8 @@ import type {
   EpisodeCreateParams,
   EnvironmentChangeParams,
   EnvironmentChangeListParams,
+  PastDecision,
+  PolicyScopeParams,
   ExecutionClaim,
   OverriddenExecutionClaim,
   VerifiedOutcomeDelivery,
@@ -41,6 +43,7 @@ import type {
   ExperienceContextParams,
   OutcomePolicyConfiguration,
   ActionAdviceReceipt,
+  ContextField,
 } from "./types";
 import { enforceSearchSafety } from "./safety";
 import { knownMemoriesPayload } from "./known";
@@ -866,7 +869,7 @@ export class ProofLoopResource extends BaseResource {
     context_schema: {
       schema_version?: "outcome-context-v1";
       version: string;
-      fields: Record<string, { values: (string | boolean | number)[]; required?: boolean }>;
+      fields: Record<string, ContextField>;
       backoff?: string[][];
       unknown_fields?: "reject" | "ignore";
     };
@@ -1050,6 +1053,83 @@ export class ProofLoopResource extends BaseResource {
       `/v1/learning/policies/${encodeURIComponent(policyKey)}/environment-changes`,
       params,
     );
+  }
+
+  /**
+   * What a policy learned, one sentence per situation in which one action works
+   * better than the others, with the outcomes that say so. A configuration's
+   * `learner: { save_lessons: true }` also keeps them as memories. Accounts on
+   * the older engine answer 404.
+   */
+  async policyLessons(
+    policyKey: string,
+    params: PolicyScopeParams = {},
+  ): Promise<Record<string, any>> {
+    return this.client.get(
+      `/v1/learning/policies/${encodeURIComponent(policyKey)}/lessons`,
+      params,
+    );
+  }
+
+  /**
+   * The kinds a policy's `{ type: "text" }` context fields are read as, each
+   * with a few example texts. Accounts on the older engine answer 404.
+   */
+  async policyTextKinds(
+    policyKey: string,
+    params: PolicyScopeParams = {},
+  ): Promise<Record<string, any>> {
+    return this.client.get(
+      `/v1/learning/policies/${encodeURIComponent(policyKey)}/text-kinds`,
+      params,
+    );
+  }
+
+  /**
+   * Teach a policy decisions your own system made before it (up to 1000 a
+   * call). All or none: an invalid one adds nothing (422 names each). They are
+   * evidence for the learner and no decisions of the policy, so reports leave
+   * them out. Accounts on the older engine answer 404.
+   */
+  async addPastDecisions(
+    policyKey: string,
+    decisions: PastDecision[],
+    params: PolicyScopeParams = {},
+  ): Promise<Record<string, any>> {
+    return this.client.post(
+      `/v1/learning/policies/${encodeURIComponent(policyKey)}/past-decisions`,
+      { decisions, ...params },
+    );
+  }
+
+  /**
+   * How many past decisions a policy was taught, from when to when, and per
+   * action how many worked. Accounts on the older engine answer 404.
+   */
+  async pastDecisions(
+    policyKey: string,
+    params: PolicyScopeParams = {},
+  ): Promise<Record<string, any>> {
+    return this.client.get(
+      `/v1/learning/policies/${encodeURIComponent(policyKey)}/past-decisions`,
+      params,
+    );
+  }
+
+  /**
+   * Take all of a policy's past decisions in this scope out again. Its own
+   * decisions and outcomes stay. Accounts on the older engine answer 404.
+   */
+  async deletePastDecisions(
+    policyKey: string,
+    params: PolicyScopeParams = {},
+  ): Promise<Record<string, any>> {
+    const scope = new URLSearchParams();
+    for (const [key, value] of Object.entries(params))
+      if (value != null) scope.append(key, String(value));
+    const path = `/v1/learning/policies/${encodeURIComponent(policyKey)}/past-decisions`;
+    const query = scope.toString();
+    return this.client.delete(query ? `${path}?${query}` : path);
   }
 
   async proof(decisionId: string): Promise<Record<string, any>> {

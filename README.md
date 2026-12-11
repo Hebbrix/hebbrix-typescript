@@ -175,6 +175,24 @@ await client.proofloop.reportEnvironmentChange("support.reply.v1", {
 - `environmentChanges(...)` lists the reports and whether outcomes since bear
   them out.
 
+### Start from your history, and read what was learned
+
+Also for accounts on the memory engine (404 elsewhere).
+
+```typescript
+// Decisions your own system made before this policy, and how they came out.
+await client.proofloop.addPastDecisions("support.reply.v1", [
+  { id: "t-901", action_key: "explain", context: { issue: "delivery" },
+    success: true, decided_at: "2026-11-02T09:30:00Z" },
+], scope);
+
+// What the policy learned, in sentences.
+const lessons = await client.proofloop.policyLessons("support.reply.v1", scope);
+```
+
+A context field declared `{ type: "text" }` takes free text, such as a ticket:
+the policy learns per kind of text, and `policyTextKinds(...)` shows the kinds.
+
 ## Advice and integration boundaries
 
 `proofloop.actionAdvice(...)` reads an exact configured action and context. The

@@ -220,6 +220,28 @@ test("an environment change is reported and listed", async () => {
   assert.deepEqual(fieldsOf(listed), { limit: "5", ...scope, ...agent });
 });
 
+test("past decisions are taught, counted and taken out, and what was learned is read", async () => {
+  const path = "https://api.hebbrix.com/v1/learning/policies/a%2Fb%3Ac/";
+  const decisions = [{ id: "t-1", action_key: "wait", context, success: true, decided_at: "2026-11-02T09:30:00Z" }];
+  for (const where of [undefined, { ...scope, ...agent }]) {
+    const args = where ? [where] : [];
+    assert.deepEqual(
+      await sent("addPastDecisions", undefined, ["proofloop", "a/b:c", decisions, ...args]),
+      [["POST", path + "past-decisions", JSON.stringify({ decisions, ...where })]],
+    );
+    for (const [method, http, end] of [
+      ["pastDecisions", "GET", "past-decisions"], ["deletePastDecisions", "DELETE", "past-decisions"],
+      ["policyLessons", "GET", "lessons"], ["policyTextKinds", "GET", "text-kinds"],
+    ]) {
+      const [call, ...more] = await sent(method, undefined, ["proofloop", "a/b:c", ...args]);
+      assert.equal(more.length, 0);
+      assert.deepEqual([call[0], call[1].split("?")[0]], [http, path + end]);
+      const query = Object.fromEntries(new URL(call[1]).searchParams);
+      assert.deepEqual(query, where ?? {});
+    }
+  }
+});
+
 test("the action that ran can stand for the action of an execution", async () => {
   const { actual_action_key: _, ...rest } = execution;
   const claim = { ...rest, ...ran };

@@ -378,6 +378,55 @@ export interface EnvironmentChangeListParams {
   limit?: number;
 }
 
+/** A field of a policy's context schema. */
+export type ContextField =
+  | {
+      type?: "category";
+      values: (string | boolean | number)[];
+      required?: boolean;
+      /** The same values from least to most. */
+      order?: (string | boolean | number)[];
+    }
+  | {
+      type: "number";
+      min?: number;
+      max?: number;
+      unit?: string;
+      required?: boolean;
+    }
+  | {
+      /**
+       * Free text, such as a ticket: learned per kind of text. Accounts on the
+       * memory engine; 422 elsewhere.
+       */
+      type: "text";
+      required?: boolean;
+    };
+
+/** The scope a policy's decisions and outcomes are in. */
+export interface PolicyScopeParams {
+  collection_id?: string;
+  user_id?: string;
+  agent_id?: string;
+}
+
+/** A decision your own system made before the policy, and how it came out. */
+export interface PastDecision {
+  /** Your id of it: sending it twice then counts once. */
+  id?: string;
+  /** The action that was taken: one the policy has now. */
+  action_key: string;
+  /** When it was made, in ISO 8601; not in the future. */
+  decided_at: string;
+  /** The situation, under the policy's context schema. */
+  context?: Record<string, unknown>;
+  /** Whether it worked. */
+  success?: boolean;
+  /** Or the values of the policy's metrics, every required one. */
+  metrics?: Record<string, number>;
+  confidence?: number;
+}
+
 export interface VerifierRegistration extends EvidenceScope {
   api_key_id: string;
   source_system: string;
@@ -835,6 +884,23 @@ export interface OutcomeActionPolicy {
   readonly evidence_from?: ReadonlyArray<OutcomeKeptDefinition>;
 }
 
+/** How a v3 policy learns. Settings not named here are sent as given. */
+export interface OutcomeLearnerSettings {
+  /** "auto" lets Hebbrix choose and combine the learning methods. */
+  mode?: "components" | "auto";
+  /**
+   * Auto mode, accounts on the memory engine (422 elsewhere): start from what
+   * the names, descriptions and this scope's memories say (omitted: true).
+   */
+  starting_knowledge?: boolean;
+  /**
+   * Auto mode, accounts on the memory engine (422 elsewhere): also keep what
+   * was learned as memories (omitted: false).
+   */
+  save_lessons?: boolean;
+  [setting: string]: unknown;
+}
+
 export interface OutcomePolicyConfiguration {
   schema_version?: "outcome-policy-v1" | "outcome-policy-v2" | "outcome-policy-v3";
   strategy?: "conservative" | "posterior_sampling";
@@ -856,5 +922,6 @@ export interface OutcomePolicyConfiguration {
     reserved_trials_per_action?: number;
     reservation_budget_key?: string;
   };
+  learner?: OutcomeLearnerSettings;
   actions: Record<string, OutcomeActionPolicy>;
 }
