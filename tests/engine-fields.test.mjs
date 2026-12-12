@@ -120,7 +120,7 @@ const NEW = {
   defineMetric: agent, registerContextSchema: agent, contextSchema: agent, setupPolicy: agent,
   learningReport: agent, configurePolicy: agent, policyConfiguration: agent, policyAdvice: agent,
   listMetrics: agent, policyInsights: agent, evaluatePolicy: agent,
-  recordOutcome: ran, recordExecution: ran,
+  recordOutcome: { ...ran, note: "cleared the cache, no change; the token had expired" }, recordExecution: ran,
   experienceContext: lessons, register: lessons,
   search: talk, searchWithProof: talk,
 };
@@ -239,6 +239,16 @@ test("past decisions are taught, counted and taken out, and what was learned is 
       const query = Object.fromEntries(new URL(call[1]).searchParams);
       assert.deepEqual(query, where ?? {});
     }
+  }
+});
+
+test("a reply is sent to be read as the decision's outcome", async () => {
+  const path = "https://api.hebbrix.com/v1/learning/decisions/d%2F1/replies";
+  for (const more of [{}, { observed_at: "2026-12-12T09:00:00Z", idempotency_key: "r-1" }]) {
+    assert.deepEqual(
+      await sent("readReply", undefined, ["proofloop", "d/1", "That fixed it, thanks!", more]),
+      [["POST", path, JSON.stringify({ text: "That fixed it, thanks!", ...more })]],
+    );
   }
 });
 

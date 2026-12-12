@@ -715,12 +715,35 @@ export class ProofLoopResource extends BaseResource {
       executed_action_key?: string;
       /** Why another action ran. Needs `executed_action_key`. */
       override_reason?: string;
+      /**
+       * Why it worked or did not, in words. The policy's texts are sorted into
+       * kinds with it. Accounts on the older engine answer 422.
+       */
+      note?: string;
     },
   ): Promise<Record<string, any>> {
     return this.client.post(`/v1/learning/decisions/${decisionId}/outcomes`, {
       observations: [],
       ...body,
     });
+  }
+
+  /**
+   * Read what the person the action was for wrote back as the decision's
+   * outcome (memory engine; the older engine: 404). `reply_reading` says what
+   * it was read as (worked, failed or unclear), how sure, the words it rests on
+   * and whether it counted; an outcome reported for the decision always counts
+   * over it. The same text or idempotency_key again is read once (replayed).
+   */
+  async readReply(
+    decisionId: string,
+    text: string,
+    params: { observed_at?: string; idempotency_key?: string } = {},
+  ): Promise<Record<string, any>> {
+    return this.client.post(
+      `/v1/learning/decisions/${encodeURIComponent(decisionId)}/replies`,
+      { text, ...params },
+    );
   }
 
   /** Independently committed items, not an atomic transaction or execution permit. */

@@ -386,6 +386,8 @@ export type ContextField =
       required?: boolean;
       /** The same values from least to most. */
       order?: (string | boolean | number)[];
+      /** What the field means, in words. Accounts on the memory engine; 422 elsewhere. */
+      description?: string;
     }
   | {
       type: "number";
@@ -393,6 +395,8 @@ export type ContextField =
       max?: number;
       unit?: string;
       required?: boolean;
+      /** What the field means, in words. Accounts on the memory engine; 422 elsewhere. */
+      description?: string;
     }
   | {
       /**
@@ -401,7 +405,20 @@ export type ContextField =
        */
       type: "text";
       required?: boolean;
+      /** What the field means, in words. */
+      description?: string;
+      /**
+       * The kinds of text you already know (2 to 12, names unique): each text is
+       * read as the nearest one, and kinds of its own are added only beside them.
+       */
+      kinds?: DeclaredKind[];
     };
+
+/** A kind of text named in advance: its name and, in words, what it covers. */
+export interface DeclaredKind {
+  name: string;
+  description: string;
+}
 
 /** The scope a policy's decisions and outcomes are in. */
 export interface PolicyScopeParams {
@@ -898,6 +915,12 @@ export interface OutcomeLearnerSettings {
    * was learned as memories (omitted: false).
    */
   save_lessons?: boolean;
+  /**
+   * Accounts on the memory engine (422 elsewhere): read the user's replies
+   * saved with `memories.process` as outcomes of their open decisions
+   * (omitted: false).
+   */
+  read_replies?: boolean;
   [setting: string]: unknown;
 }
 
